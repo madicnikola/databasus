@@ -111,7 +111,7 @@ func TestVerificationClaimBudgetOfPhysicalBackups(t *testing.T) {
 			_, assignment := catalog.claimPhysical(t)
 
 			assert.Equal(t, verificationID, assignment.VerificationID)
-			assert.InDelta(t, 34434, assignment.MaxContainerDiskMb, 0)
+			assert.InDelta(t, 34482, assignment.MaxContainerDiskMb, 0)
 			assert.InDelta(t, 4800, assignment.BackupSizeMb, 1e-9)
 			assert.Equal(t, 1, assignment.ParallelJobs)
 			assert.Nil(t, assignment.BackupID)
@@ -126,7 +126,29 @@ func TestVerificationClaimBudgetOfPhysicalBackups(t *testing.T) {
 			assert.Equal(t, apiclient.VerificationStatusRUNNING, catalog.read(t, verificationID).Status)
 		})
 
-	t.Run("budgets a manual verification of an incremental without WAL", func(t *testing.T) {
+	t.Run("reserves both copies of fetched WAL for a standalone full", func(t *testing.T) {
+		t.Parallel()
+
+		catalog := newPhysicalCatalog(t)
+		catalog.App.ExecuteSQL(
+			t,
+			"UPDATE databases_postgresql_physical SET wal_segment_size_bytes = ? WHERE database_id = ?",
+			walSegmentBytes,
+			catalog.Database.Id,
+		)
+		full := catalog.seedFull(t, catalog.at(0))
+		// The backup starts one byte before a segment boundary and stops exactly at another.
+		// Its pg_wal contains 256 whole 16 MiB files, including the partially used first file.
+		catalog.App.ExecuteSQL(t, `UPDATE backups_physical SET backup_size_mb = 4000, raw_size_mb = 10000,
+			start_lsn = '0/FFFFFF', stop_lsn = '1/0' WHERE id = ?`, full.ID)
+		catalog.startBackupVerification(t, full.ID)
+
+		_, assignment := catalog.claimPhysical(t)
+
+		assert.InDelta(t, 29536+2*4096, assignment.MaxContainerDiskMb, 0)
+	})
+
+	t.Run("budgets a manual verification of an incremental without archived WAL", func(t *testing.T) {
 		t.Parallel()
 
 		catalog := newPhysicalCatalog(t)
@@ -137,7 +159,7 @@ func TestVerificationClaimBudgetOfPhysicalBackups(t *testing.T) {
 		_, assignment := catalog.claimPhysical(t)
 
 		assert.Equal(t, verification.Id, assignment.VerificationID)
-		assert.InDelta(t, 31786, assignment.MaxContainerDiskMb, 0)
+		assert.InDelta(t, 31834, assignment.MaxContainerDiskMb, 0)
 		assert.Equal(t, &incremental.ID, assignment.BackupID)
 	})
 

@@ -367,17 +367,17 @@ The server SHALL hand out a physical verification only to an agent that said in 
 
 ### Requirement: A physical verification reserves disk for the whole restore
 
-The disk budget of a physical verification SHALL equal `2 × C + B × R / F + R + 2 × N × S + 1536` MB, rounded up to a megabyte. Here C is the compressed size of the restore set, B is the compressed size of its backups, F and R are the compressed size and the data size of the root FULL, N is the number of WAL segments of the restore set and S is the WAL segment size of the source. If F, R or S is unknown, the budget SHALL be the agent's whole free disk.
+The disk budget of a physical verification SHALL equal `2 × C + B × R / F + R + (E + 2 × N) × S + 1536` MB, rounded up to a megabyte. Here C is the compressed size of the restore set, B is the compressed size of its backups, F and R are the compressed size and the data size of the root FULL, and S is the source WAL segment size. E counts the segments fetched into every unpacked backup and one extra copy of the last backup's segments in the combined directory. N counts separately archived WAL segments. If F, R, S or an embedded WAL range is unknown, the budget SHALL be the agent's whole free disk.
 
 #### Scenario: Budget by the formula
 
-- **WHEN** the restore set consists of a FULL with a compressed size of 4000 MB and a data size of 10000 MB, an INCREMENTAL with a compressed size of 500 MB and 64 WAL segments of 16 MB with a total compressed size of 300 MB, and the agent has enough disk
-- **THEN** the assignment names a disk budget of 2 × 4800 + 4500 × 10000 / 4000 + 10000 + 2 × 64 × 16 + 1536 = 34434 MB
+- **WHEN** the restore set consists of a FULL with a compressed size of 4000 MB and a data size of 10000 MB, an INCREMENTAL with a compressed size of 500 MB and 64 WAL segments of 16 MB with a total compressed size of 300 MB. Each backup contains one 16 MB WAL segment and the agent has enough disk
+- **THEN** the assignment names a disk budget of 2 × 4800 + 4500 × 10000 / 4000 + 10000 + (3 + 2 × 64) × 16 + 1536 = 34482 MB
 
-#### Scenario: Budget of a manual verification without WAL
+#### Scenario: Budget of a manual verification without archived WAL
 
-- **WHEN** a manual verification chooses an INCREMENTAL with a compressed size of 500 MB on top of a FULL with a compressed size of 4000 MB and a data size of 10000 MB, and the agent has enough disk
-- **THEN** the assignment names a disk budget of 2 × 4500 + 4500 × 10000 / 4000 + 10000 + 0 + 1536 = 31786 MB
+- **WHEN** a manual verification chooses an INCREMENTAL with a compressed size of 500 MB on top of a FULL with a compressed size of 4000 MB and a data size of 10000 MB. Each backup contains one 16 MB WAL segment and the agent has enough disk
+- **THEN** the assignment names a disk budget of 2 × 4500 + 4500 × 10000 / 4000 + 10000 + 3 × 16 + 1536 = 31834 MB
 
 #### Scenario: Data size unknown
 

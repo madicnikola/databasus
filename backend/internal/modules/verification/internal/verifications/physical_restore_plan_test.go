@@ -13,12 +13,16 @@ func TestPlanPhysicalRestore(t *testing.T) {
 
 	walSegmentSizeBytes := int64(16 * 1024 * 1024)
 	chainWithWal := backups.PhysicalRestoreSetEstimate{
-		BackupsSizeMb:        4500,
-		WalSegmentsSizeMb:    300,
-		WalSegmentCount:      64,
-		RootFullBackupSizeMb: new(float64(4000)),
-		RootFullRawSizeMb:    new(float64(10000)),
+		BackupsSizeMb:              4500,
+		WalSegmentsSizeMb:          300,
+		WalSegmentCount:            64,
+		RootFullBackupSizeMb:       new(float64(4000)),
+		RootFullRawSizeMb:          new(float64(10000)),
+		EmbeddedWalRestoreSegments: new(uint64(3)),
 	}
+
+	unknownEmbeddedWal := chainWithWal
+	unknownEmbeddedWal.EmbeddedWalRestoreSegments = nil
 
 	testCases := []struct {
 		name                string
@@ -33,21 +37,22 @@ func TestPlanPhysicalRestore(t *testing.T) {
 			freeDiskMb:          50000,
 			estimate:            chainWithWal,
 			walSegmentSizeBytes: &walSegmentSizeBytes,
-			budgetMb:            34434,
+			budgetMb:            34482,
 			isFit:               true,
 		},
 		{
-			name:       "leaves out the WAL of a chosen incremental",
+			name:       "includes embedded WAL when a chosen incremental has no archived WAL",
 			freeDiskMb: 50000,
 			estimate: backups.PhysicalRestoreSetEstimate{
-				BackupsSizeMb:        4500,
-				WalSegmentsSizeMb:    0,
-				WalSegmentCount:      0,
-				RootFullBackupSizeMb: new(float64(4000)),
-				RootFullRawSizeMb:    new(float64(10000)),
+				BackupsSizeMb:              4500,
+				WalSegmentsSizeMb:          0,
+				WalSegmentCount:            0,
+				RootFullBackupSizeMb:       new(float64(4000)),
+				RootFullRawSizeMb:          new(float64(10000)),
+				EmbeddedWalRestoreSegments: new(uint64(3)),
 			},
 			walSegmentSizeBytes: &walSegmentSizeBytes,
-			budgetMb:            31786,
+			budgetMb:            31834,
 			isFit:               true,
 		},
 		{
@@ -55,7 +60,7 @@ func TestPlanPhysicalRestore(t *testing.T) {
 			freeDiskMb:          30000,
 			estimate:            chainWithWal,
 			walSegmentSizeBytes: &walSegmentSizeBytes,
-			budgetMb:            34434,
+			budgetMb:            34482,
 			isFit:               false,
 		},
 		{
@@ -68,6 +73,14 @@ func TestPlanPhysicalRestore(t *testing.T) {
 				RootFullBackupSizeMb: new(float64(4000)),
 				RootFullRawSizeMb:    nil,
 			},
+			walSegmentSizeBytes: &walSegmentSizeBytes,
+			budgetMb:            50000,
+			isFit:               true,
+		},
+		{
+			name:                "takes the whole free disk when an embedded WAL range is unknown",
+			freeDiskMb:          50000,
+			estimate:            unknownEmbeddedWal,
 			walSegmentSizeBytes: &walSegmentSizeBytes,
 			budgetMb:            50000,
 			isFit:               true,

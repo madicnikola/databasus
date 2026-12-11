@@ -21,17 +21,18 @@ func PlanPhysicalRestore(
 ) (int64, bool) {
 	rootFullBackupSizeMb, rootFullRawSizeMb := estimate.RootFullBackupSizeMb, estimate.RootFullRawSizeMb
 	if rootFullBackupSizeMb == nil || *rootFullBackupSizeMb <= 0 || rootFullRawSizeMb == nil ||
-		walSegmentSizeBytes == nil {
+		walSegmentSizeBytes == nil || estimate.EmbeddedWalRestoreSegments == nil {
 		return freeDiskMb, freeDiskMb > 0
 	}
 
 	setSizeMb := estimate.BackupsSizeMb + estimate.WalSegmentsSizeMb
 	unpackedBackupsMb := estimate.BackupsSizeMb * *rootFullRawSizeMb / *rootFullBackupSizeMb
 	walSegmentSizeMb := float64(*walSegmentSizeBytes) / (1024 * 1024)
+	embeddedWalMb := float64(*estimate.EmbeddedWalRestoreSegments) * walSegmentSizeMb
 	unpackedWalMb := 2 * float64(estimate.WalSegmentCount) * walSegmentSizeMb
 
 	budgetMb := int64(math.Ceil(
-		2*setSizeMb + unpackedBackupsMb + *rootFullRawSizeMb + unpackedWalMb + physicalRestoreReserveMb,
+		2*setSizeMb + unpackedBackupsMb + *rootFullRawSizeMb + embeddedWalMb + unpackedWalMb + physicalRestoreReserveMb,
 	))
 
 	return budgetMb, budgetMb <= freeDiskMb

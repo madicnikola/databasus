@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"databasus-backend/internal/engines/postgresql/physical/walmath"
 	pgshared "databasus-backend/internal/engines/postgresql/shared"
 	"databasus-backend/internal/modules/backups/internal/physical/catalog"
 )
@@ -39,6 +40,9 @@ type RestoreSetEstimate struct {
 	// nil when the catalog does not know them.
 	RootFullBackupSizeMb *float64
 	RootFullRawSizeMb    *float64
+	// EmbeddedWalRestoreSegments counts the WAL files in the unpacked backups and combined
+	// directory. A nil count means the catalog lacks the segment size or a valid backup LSN range.
+	EmbeddedWalRestoreSegments *uint64
 }
 
 // GetRestoreSetEstimates answers in the order of subjects, with nil for a subject that has no
@@ -87,18 +91,20 @@ func IsNoRestoreSet(err error) bool {
 }
 
 func estimateRestoreSet(set *RestoreSet) *RestoreSetEstimate {
+	chain := append([]*catalog.Backup{set.RootFull}, set.Incrementals...)
 	estimate := &RestoreSetEstimate{
-		SourceClusterID:      set.SourceCluster.ID,
-		PostgresqlVersion:    set.SourceCluster.PostgresqlVersion,
-		WalSegmentSizeBytes:  set.SourceCluster.WalSegmentSizeBytes,
-		BackupsSizeMb:        0,
-		WalSegmentsSizeMb:    0,
-		WalSegmentCount:      len(set.WalSegments),
-		RootFullBackupSizeMb: set.RootFull.BackupSizeMb,
-		RootFullRawSizeMb:    set.RootFull.RawSizeMb,
+		SourceClusterID:            set.SourceCluster.ID,
+		PostgresqlVersion:          set.SourceCluster.PostgresqlVersion,
+		WalSegmentSizeBytes:        set.SourceCluster.WalSegmentSizeBytes,
+		BackupsSizeMb:              0,
+		WalSegmentsSizeMb:          0,
+		WalSegmentCount:            len(set.WalSegments),
+		RootFullBackupSizeMb:       set.RootFull.BackupSizeMb,
+		RootFullRawSizeMb:          set.RootFull.RawSizeMb,
+		EmbeddedWalRestoreSegments: getEmbeddedWalRestoreSegments(chain, set.SourceCluster.WalSegmentSizeBytes),
 	}
 
-	for _, backup := range append([]*catalog.Backup{set.RootFull}, set.Incrementals...) {
+	for _, backup := range chain {
 		if backup.BackupSizeMb != nil {
 			estimate.BackupsSizeMb += *backup.BackupSizeMb
 		}
@@ -109,4 +115,26 @@ func estimateRestoreSet(set *RestoreSet) *RestoreSetEstimate {
 	}
 
 	return estimate
+}
+
+// pg_basebackup fetches whole WAL segments for [start, stop) into each backup.
+// pg_combinebackup also copies the last backup's pg_wal into its output directory.
+func getEmbeddedWalRestoreSegments(chain []*catalog.Backup, segmentSizeBytes *int64) *uint64 {
+	if segmentSizeBytes == nil || *segmentSizeBytes <= 0 {
+		return nil
+	}
+
+	var total, last uint64
+	for _, backup := range chain {
+		if backup.StartLSN == nil || backup.StopLSN == nil || *backup.StopLSN <= *backup.StartLSN {
+			return nil
+		}
+
+		firstSegment := walmath.NewWalSegmentNo(*backup.StartLSN, uint64(*segmentSizeBytes))
+		lastSegment := walmath.NewWalSegmentNo(*backup.StopLSN-1, uint64(*segmentSizeBytes))
+		last = uint64(lastSegment-firstSegment) + 1
+		total += last
+	}
+
+	return new(total + last)
 }
